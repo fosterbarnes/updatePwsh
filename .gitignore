@@ -6,4 +6,5 @@ publish/
 *.user
 *.suo
 *.md
+buildNotes.txt
 desktop.ini

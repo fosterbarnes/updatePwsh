@@ -1,7 +1,9 @@
 #requires -Version 7.0
+param([Alias('f')][switch]$Force)
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\scriptHelper.ps1"
 Set-Location -LiteralPath $repoRoot
+if (-not $Force) { throw 'Refusing to replace and push the release tag without -Force.' }
 runNativeCommand git @('tag', '-f', $tag) 'git tag'
 runNativeCommand git @('push', 'origin', "refs/tags/$tag", '--force') 'git push tag'
 $assets = @(Get-ChildItem -LiteralPath $publishFolder -File)

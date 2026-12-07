@@ -1,1 +1,10 @@
 v0.0.1 release
+
+Updater
+- Checks for the latest stable PowerShell 7 and installs it if yours is older
+- Asks for administrator permission, and asks before closing open PowerShell and WezTerm windows
+- updatePwsh.exe -force reinstalls even when you're already up to date
+
+Downloads
+- Portable ZIPs for x64, x86 and ARM64; the README download buttons point at this release
+- Needs the .NET 10 runtime

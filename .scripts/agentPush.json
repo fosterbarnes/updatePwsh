@@ -1,3 +1,4 @@
 {
-  "buildNotes": "buildNotes.md"
+  "buildNotes": "buildNotes.md",
+  "release": true
 }

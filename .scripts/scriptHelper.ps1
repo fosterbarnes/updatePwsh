@@ -16,13 +16,15 @@ $readme = "$repoRoot\README.md"
 $publishFolder = "$repoRoot\publish"
 $appPublisher = 'fosterbarnes'
 $ghRepo = "$appPublisher/$projectName"
+$appURL = "https://github.com/$ghRepo"
+$buttonURL = 'https://raw.githubusercontent.com/fosterbarnes/res/main/btn'
 $versionContents = ([IO.File]::ReadAllText($version)).Trim()
 $versionTagContents = if (Test-Path -LiteralPath $versionTag) { ([IO.File]::ReadAllText($versionTag)).Trim() } else { '' }
 $tag = if ($versionTagContents) { $versionTagContents } else { "v$versionContents" }
 $buildTargets = @(
-    @{ Architecture = 'x86'; RuntimeIdentifier = 'win-x86'; BinFolder = "$publishFolder\build\x86"; ExePath = "$publishFolder\build\x86\$projectExeName" }
-    @{ Architecture = 'x64'; RuntimeIdentifier = 'win-x64'; BinFolder = "$publishFolder\build\x64"; ExePath = "$publishFolder\build\x64\$projectExeName" }
-    @{ Architecture = 'arm64'; RuntimeIdentifier = 'win-arm64'; BinFolder = "$publishFolder\build\arm64"; ExePath = "$publishFolder\build\arm64\$projectExeName" }
+    @{ Architecture = 'x64'; RuntimeIdentifier = 'win-x64'; BinFolder = "$publishFolder\build\x64"; ExePath = "$publishFolder\build\x64\$projectExeName"; PortableButton = 'x64Portable.svg' }
+    @{ Architecture = 'x86'; RuntimeIdentifier = 'win-x86'; BinFolder = "$publishFolder\build\x86"; ExePath = "$publishFolder\build\x86\$projectExeName"; PortableButton = 'x86Portable.svg' }
+    @{ Architecture = 'arm64'; RuntimeIdentifier = 'win-arm64'; BinFolder = "$publishFolder\build\arm64"; ExePath = "$publishFolder\build\arm64\$projectExeName"; PortableButton = 'arm64Portable.svg' }
 )
 $noBom = New-Object System.Text.UTF8Encoding $false
 $weztermExe = (Get-Command wezterm.exe -ErrorAction SilentlyContinue)?.Source
@@ -147,12 +149,21 @@ function buildAssetName {
 
 function buildAll {
     param([string]$Architecture)
+    # Start from an empty publish folder: pushRelease.ps1 uploads every file in it.
+    deleteDir $publishFolder
     $params = @{}; if ($Architecture) { $params.Architecture = $Architecture }
     runNativeCommand -FilePath "$PSScriptRoot\build.ps1" -ArgumentList $params -Name 'build.ps1'
     New-Item -ItemType Directory -Path $publishFolder -Force | Out-Null
     foreach ($target in (getBuildTargets $Architecture)) {
         Compress-Archive -Path "$($target.BinFolder)\*" -DestinationPath "$publishFolder\$(buildAssetName -Architecture $target.Architecture)" -Force
     }
+    runNativeCommand -FilePath "$PSScriptRoot\updateReadme.ps1" -ArgumentList @{} -Name 'updateReadme.ps1'
+}
+
+# 'published' when the GitHub release for $tag exists, 'unpublished' when it does not.
+function getReleaseState {
+    & gh release view $tag --repo $ghRepo --json tagName 2>$null | Out-Null
+    if ($LASTEXITCODE) { 'unpublished' } else { 'published' }
 }
 
 # True when buildNotes.txt holds a new message: line 1 is set and differs from the last commit's

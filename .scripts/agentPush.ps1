@@ -2,7 +2,8 @@
 # Non-interactive push for the agent-push skill. agentPush.json beside this script says which steps
 # this repo has; -Context prints them (and only them) plus what the agent needs to write
 # buildNotes.txt. The default mode validates the message, folds checkpoint commits, runs prePush.ps1
-# and push.ps1 quietly, then reports. Releases stay with pushRelease.ps1 (user-run).
+# and push.ps1 quietly and, when "release" is on and v<version> is not published yet,
+# pushRelease.ps1 -Force; then reports.
 param([Alias('h')][switch]$Help, [switch]$Context)
 $ErrorActionPreference = 'Stop'
 if ($Help) { Write-Host 'agentPush.ps1 [-Context]'; return }
@@ -18,6 +19,14 @@ $steps = @(
 )
 $notesChanged = testBuildNotesChanged
 
+# A published version is never released again; bump with newVersion.ps1 to release new changes.
+$releasePlan = if (-not $settings.release) { 'off' } elseif ((getReleaseState) -eq 'published') { 'exists' } else { 'on' }
+$releaseText = switch ($releasePlan) {
+    'on' { "on: publishes $tag after the push" }
+    'exists' { "$tag already published, skipped (bump with newVersion.ps1 for a new release)" }
+    default { 'off' }
+}
+
 # Commits since the last push. All `checkpoint:` commits (core "Local commits") are folded back into
 # uncommitted changes before the push; any other commit stops the push for the user to decide.
 $unpushed = @(git log '@{u}..HEAD' --format=%s)
@@ -27,6 +36,7 @@ $strangers = @($unpushed | Where-Object { $_ -notlike 'checkpoint:*' })
 if ($Context) {
     Write-Host "branch: $(git branch --show-current)  version: $versionContents  tag: $tag"
     Write-Host "steps: $($steps -join ', ')"
+    Write-Host "release: $releaseText"
     Write-Host 'message file: buildNotes.txt at the repo root (git-ignored); format in AGENTS.md "buildNotes.txt (release copy)"'
     Write-Host '--- status'
     git status --short 2>$null
@@ -58,18 +68,22 @@ if ($unpushed) {
     Write-Host "Folded $($unpushed.Count) checkpoint commit(s); their changes are staged."
 }
 
-# Run each script in-process as one pipeline so closeOut stays a no-op; print the tail only on failure.
+# Run each script in-process (closeOut only counts down here: it exits only for its own -File run);
+# print the tail only on failure.
 $previousPipeline = $env:BASE_BUILD_PIPELINE
 try {
     $env:BASE_BUILD_PIPELINE = '1'
-    foreach ($script in 'prePush', 'push') {
+    $scripts = @(@{ Name = 'prePush'; Args = @{} }, @{ Name = 'push'; Args = @{} })
+    if ($releasePlan -eq 'on') { $scripts += @{ Name = 'pushRelease'; Args = @{ Force = $true } } }
+    foreach ($script in $scripts) {
         $log = [Collections.Generic.List[string]]::new()
-        try { & "$PSScriptRoot\$script.ps1" *>&1 | ForEach-Object { $log.Add("$_") } }
+        $scriptArgs = $script.Args
+        try { & "$PSScriptRoot\$($script.Name).ps1" @scriptArgs *>&1 | ForEach-Object { $log.Add("$_") } }
         catch {
             $log | Select-Object -Last 40
-            throw "$script.ps1 failed: $_"
+            throw "$($script.Name).ps1 failed: $_"
         }
-        Write-Host "$script.ps1 passed."
+        Write-Host "$($script.Name).ps1 passed."
     }
 } finally {
     $env:BASE_BUILD_PIPELINE = $previousPipeline
@@ -79,3 +93,7 @@ Set-Location -LiteralPath $repoRoot
 Write-Host "--- pushed $(git log -1 --format=%h) to origin/$(git branch --show-current)"
 git show -s --format=%B HEAD
 git show --name-status --format= HEAD
+switch ($releasePlan) {
+    'on' { Write-Host "--- released $tag`: $appURL/releases/tag/$tag" }
+    'exists' { Write-Host "--- $tag already published; release skipped" }
+}

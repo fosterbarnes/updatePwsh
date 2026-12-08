@@ -1,4 +1,5 @@
 {
   "buildNotes": "buildNotes.md",
-  "release": true
+  "release": true,
+  "appPaths": "^(updatePwsh/|Directory\\.Build\\.props$|updatePwsh\\.sln$|\\.version/)"
 }

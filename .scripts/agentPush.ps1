@@ -4,7 +4,7 @@
 # buildNotes.txt. The default mode validates the message, folds checkpoint commits, runs prePush.ps1
 # and push.ps1 quietly and, when "release" is on and v<version> is not published yet,
 # pushRelease.ps1 -Force; then reports.
-# -Quick pushes docs and repo metadata only: plain line 1, no build notes, checks or release.
+# -Quick pushes changes that touch no app files (agentPush.json "appPaths"): plain line 1, no build notes, checks or release.
 param([Alias('h')][switch]$Help, [switch]$Context, [switch]$Quick)
 $ErrorActionPreference = 'Stop'
 if ($Help) { Write-Host 'agentPush.ps1 [-Context] [-Quick]'; return }
@@ -65,11 +65,12 @@ function invokePushScripts {
     git show --name-status --format= HEAD
 }
 
-# Quick push: every path changed since the upstream must be docs or repo metadata; anything else
+# Quick push: no path changed since the upstream may match agentPush.json "appPaths"; an app file
 # needs the full push (build notes, checks, release).
 if ($Quick) {
+    if (-not $settings.appPaths) { throw 'agentPush.json has no "appPaths"; quick push needs it.' }
     $blockers = @(@(git -c core.quotepath=false diff --name-only '@{u}') + @(git -c core.quotepath=false ls-files -o --exclude-standard) |
-        Where-Object { $_ -and $_ -notmatch '(\.md$|^\.gitignore$|^\.gitattributes$|^LICENSE(\.\w+)?$|^\.github/FUNDING\.yml$)' })
+        Where-Object { $_ -and $_ -match $settings.appPaths -and $_ -notmatch '\.md$' })
     if ($Context) {
         Write-Host "branch: $(git branch --show-current)"
         Write-Host 'steps: message, push'
@@ -81,12 +82,12 @@ if ($Quick) {
         git log -10 --format=%s
         if ($unpushed -and -not $strangers) { Write-Host "NOTE: $($unpushed.Count) checkpoint commit(s) will be folded into this push." }
         if ($strangers) { Write-Host "ACTION: unpushed commits that are not checkpoints; ask the user before pushing: $($strangers -join ' | ')" }
-        if ($blockers) { Write-Host "ACTION: not a quick push (docs and repo metadata only); use the full push. Changed: $($blockers -join ', ')" }
+        if ($blockers) { Write-Host "ACTION: not a quick push (app files changed); use the full push. App files: $($blockers -join ', ')" }
         if ($notesChanged) { Write-Host 'WARN: buildNotes.txt already holds a new message; overwrite it.' }
         return
     }
     if ($strangers) { throw "Unpushed commits that are not checkpoints: $($strangers -join ' | '). Ask the user." }
-    if ($blockers) { throw "Not a quick push (docs and repo metadata only); use the full push. Changed: $($blockers -join ', ')" }
+    if ($blockers) { throw "Not a quick push (app files changed); use the full push. App files: $($blockers -join ', ')" }
     if (-not $notesChanged) { throw 'buildNotes.txt (repo root) has no new message: missing, empty, or line 1 matches the last commit; write the new message first.' }
     $subject = @([IO.File]::ReadAllLines($buildNotes))[0].Trim()
     if ($subject.Length -gt 72) { throw "Line 1 is $($subject.Length) characters; the limit is 72." }
